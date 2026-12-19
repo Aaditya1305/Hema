@@ -37,6 +37,15 @@ test("public/robots.txt allows crawlers and points to the sitemap on the canonic
   );
 });
 
+test("index.html includes resource hints for the donor data origin", () => {
+  const html = readFileSync(read("index.html"), "utf8");
+  const context = readFileSync(read("src/context/DonorContext.jsx"), "utf8");
+  const source = context.match(/fetch\("(https?:\/\/[^/"]+)\//)?.[1];
+  assert.ok(source, "DonorContext has no donor data origin");
+  assert.ok(html.includes(`<link rel="dns-prefetch" href="${source}"`));
+  assert.ok(html.includes(`<link rel="preconnect" href="${source}" crossorigin`));
+});
+
 test("public/sitemap.xml lists every public route on the canonical origin", () => {
   assert.ok(existsSync(read("public/sitemap.xml")), "public/sitemap.xml is missing");
   const xml = readFileSync(read("public/sitemap.xml"), "utf8");
@@ -45,4 +54,15 @@ test("public/sitemap.xml lists every public route on the canonical origin", () =
   const origin = canonicalOrigin();
   const expected = routes.map((r) => `${origin}${r === "/" ? "/" : r}`);
   assert.deepEqual(locs, expected, "sitemap <loc> entries do not match the canonical routes");
+  const entries = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)];
+  assert.equal(entries.length, expected.length);
+  for (const [, entry] of entries) {
+    const values = [...entry.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)];
+    assert.equal(values.length, 1, "each sitemap URL needs one lastmod date");
+    const date = values[0][1];
+    assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+    const parsed = new Date(`${date}T00:00:00Z`);
+    assert.ok(Number.isFinite(parsed.getTime()), `invalid lastmod date: ${date}`);
+    assert.equal(parsed.toISOString().slice(0, 10), date);
+  }
 });
